@@ -109,11 +109,12 @@ assembly_init:
 	mov	esi,include_variable
 	xor	ecx,ecx
 	call	get_environment_variable
-	mov	ecx,eax
+	lea	ecx,[eax+1]
 	call	malloc_fixed
 	mov	[include_paths],eax
 	mov	edi,eax
 	call	get_environment_variable
+	mov	byte [edi+eax],0
 
 	mov	cl,10
 	call	create_string_map
