@@ -1529,7 +1529,7 @@ segment main use32
 	je	show_assembly_errors
 	call	update_screen
 	mov	esi,[stderr]
-	mov	ebx,_error
+	mov	ebx,_compile
 	movzx	eax,[error_box_colors]
 	call	message_box
       show_assembly_errors:
@@ -1577,7 +1577,7 @@ segment main use32
       show_error_window:
 	call	update_screen
 	mov	esi,[stderr]
-	mov	ebx,_error
+	mov	ebx,_compile
 	cmp	[first_error],0
 	jne	more_errors_to_show
 	movzx	eax,[error_box_colors]
@@ -1696,7 +1696,7 @@ segment main use32
 	mov	[main_project_file],0
 	jmp	main_loop
   calculator:
-       ; call	 calculator_window
+	call	calculator_window
 	jmp	main_loop
   options:
 	push	[editor_style]
@@ -5674,6 +5674,345 @@ segment main use32
 	jz	ascii_table_loop
 	mov	[selected_character],al
 	jmp	ascii_table_update
+  calculator_window:
+	xor	al,al
+	call	assembly_init
+	mov	[results_selection],0
+	mov	esi,_calculator
+	mov	dx,0602h
+	mov	cx,0B4Ch
+	mov	ah,[window_colors]
+	call	draw_window
+	push	edi edx
+	mov	eax,[video_pitch]
+	lea	edi,[edi+eax+2*2]
+	mov	esi,_expression
+	mov	ecx,11
+	call	draw_static
+	mov	eax,[video_pitch]
+	lea	eax,[eax*3]
+	mov	edi,[esp+4]
+	lea	edi,[edi+eax+2*2]
+	mov	esi,_result
+	mov	ecx,65
+	call	draw_static
+	call	init_common_dialog
+	mov	ebx,buffer
+	xor	esi,esi
+	mov	ecx,56 + 1000 shl 16
+	mov	dx,[esp]
+	add	dx,010Eh
+	mov	al,1
+	call	create_edit_box
+	call	register_box_in_dialog
+	mov	ebx,buffer+1000h
+	mov	esi,_null
+	mov	edi,results_selection
+	xor	ebp,ebp
+	mov	dx,[esp]
+	add	dx,0402h
+	mov	cl,18h
+	mov	al,2
+	call	create_check_box
+	call	register_box_in_dialog
+	mov	ebx,buffer+1010h
+	mov	esi,_null
+	mov	edi,results_selection
+	mov	ebp,1
+	mov	dx,[esp]
+	add	dx,0502h
+	mov	cl,18h
+	mov	al,2
+	call	create_check_box
+	call	register_box_in_dialog
+	mov	ebx,buffer+1020h
+	mov	esi,_null
+	mov	edi,results_selection
+	mov	ebp,2
+	mov	dx,[esp]
+	add	dx,0602h
+	mov	cl,18h
+	mov	al,2
+	call	create_check_box
+	call	register_box_in_dialog
+	mov	ebx,buffer+1030h
+	mov	esi,_null
+	mov	edi,results_selection
+	mov	ebp,3
+	mov	dx,[esp]
+	add	dx,0702h
+	mov	cl,18h
+	mov	al,2
+	call	create_check_box
+	call	register_box_in_dialog
+	pop	edx edi
+	mov	eax,[video_pitch]
+	lea	edi,[edi+eax*4+6*2]
+	mov	[results_offset],edi
+	mov	[common_dialog_callback],calculate_result
+      calculator_loop:
+	call	common_dialog_loop
+	jc	close_calculator
+	mov	esi,buffer+2000h
+	mov	eax,[results_selection]
+	shl	eax,bsr 800h
+	add	esi,eax
+	mov	edi,buffer+16
+      copy_result:
+	lodsb
+	stosb
+	test	al,al
+	jnz	copy_result
+	dec	edi
+	mov	ecx,edi
+	sub	ecx,buffer+16
+	mov	ebx,buffer
+	mov	[ebx+8],cx
+	mov	[ebx+12],cx
+	xor	eax,eax
+	mov	[ebx+10],ax
+	mov	[ebx+14],ax
+	cmp	[current_box],0
+	jne	activate_expression_box
+	call	draw_edit_box
+	jmp	calculator_loop
+      activate_expression_box:
+	mov	edx,[current_box]
+	mov	ebx,[boxes+edx*4]
+	call	kill_box_focus
+	mov	[current_box],0
+	mov	ebx,buffer
+	call	set_box_focus
+	jmp	calculator_loop
+      close_calculator:
+	call	assembly_shutdown
+	ret
+      calculate_result:
+	mov	esi,buffer+16
+	movzx	ecx,word [buffer+8]
+	mov	edi,buffer+1800h
+	mov	ax,'db'
+	stosw
+	mov	eax,' str'
+	stosd
+	mov	eax,'ing '
+	stosd
+	rep	movsb
+	xor	al,al
+	stosb
+	call	discard_errors
+	mov	esi,buffer+1800h
+	xor	edx,edx
+	call	assembly_pass
+	jnc	calculation_failed
+	cmp	[first_error],0
+	jne	calculation_failed
+	call	get_output_length
+	test	edx,edx
+	jnz	calculation_failed
+	cmp	eax,800h/8
+	jae	calculation_failed
+	test	eax,eax
+	jz	result_zero
+	mov	[value_length],eax
+	mov	[result_length],eax
+	xor	eax,eax
+	mov	dword [file_offset],eax
+	mov	dword [file_offset+4],eax
+	mov	edi,buffer+1800h
+	call	read_from_output
+	jmp	result_ready
+      result_zero:
+	mov	[result_length],1
+	mov	byte [buffer+1800h],0
+      result_ready:
+	mov	edi,buffer+2800h
+	mov	eax,[result_length]
+	lea	esi,[buffer+1800h+eax]
+	test	byte [esi-1],80h
+	jz	to_hex
+	mov	ax,'..'
+	stosw
+	stosb
+      to_hex:
+	dec	esi
+	mov	al,[esi]
+	shr	al,4
+	cmp	al,10
+	sbb	al,69h
+	das
+	stosb
+	mov	al,[esi]
+	and	al,0Fh
+	cmp	al,10
+	sbb	al,69h
+	das
+	stosb
+	cmp	esi,buffer+1800h
+	ja	to_hex
+	mov	ax,'h'
+	stosw
+	mov	esi,buffer+2800h
+	mov	eax,[video_pitch]
+	mov	edi,[results_offset]
+	lea	edi,[edi+eax]
+	mov	ecx,65
+	call	draw_static
+	mov	edi,buffer+3000h
+	mov	eax,[result_length]
+	lea	esi,[buffer+1800h+eax]
+	xor	cl,cl
+	test	byte [esi-1],80h
+	jz	to_bin
+	mov	ax,'..'
+	stosw
+	stosb
+      to_bin:
+	test	cl,cl
+	jnz	bit_available
+	mov	cl,8
+	dec	esi
+	cmp	esi,buffer+1800h
+	jb	no_bits_left
+      bit_available:
+	dec	cl
+	mov	al,[esi]
+	shr	al,cl
+	and	al,1
+	add	al,'0'
+	stosb
+	jmp	to_bin
+      no_bits_left:
+	mov	ax,'b'
+	stosw
+	mov	esi,buffer+3000h
+	mov	eax,[video_pitch]
+	mov	edi,[results_offset]
+	lea	edi,[edi+eax*2]
+	mov	ecx,65
+	call	draw_static
+	mov	edi,buffer+3800h
+	mov	eax,[result_length]
+	lea	esi,[buffer+1800h+eax]
+	xor	edx,edx
+	shl	eax,3
+	mov	ecx,3
+	div	ecx
+	test	edx,edx
+	jnz	triad_boundary
+	mov	edx,ecx
+      triad_boundary:
+	sub	ecx,edx
+	movsx	ax,byte [esi-1]
+	mov	[esi],ah
+	test	al,80h
+	jz	to_oct
+	mov	ax,'..'
+	stosw
+	stosb
+      to_oct:
+	sub	cl,3
+	jnc	triad_available
+	dec	esi
+	add	cl,8
+	cmp	esi,buffer+1800h
+	jb	no_triad_left
+      triad_available:
+	mov	ax,[esi]
+	shr	ax,cl
+	and	al,7
+	add	al,'0'
+	stosb
+	jmp	to_oct
+      no_triad_left:
+	mov	ax,'o'
+	stosw
+	mov	esi,buffer+3800h
+	mov	eax,[video_pitch]
+	mov	edi,[results_offset]
+	lea	eax,[eax*3]
+	lea	edi,[edi+eax]
+	mov	ecx,65
+	call	draw_static
+	mov	ecx,[result_length]
+	lea	esi,[buffer+1800h+ecx]
+	mov	al,[esi-1]
+	shr	al,7
+	neg	al
+	and	al,'-'
+	mov	[buffer+2000h],al
+	jz	to_dec
+	sub	esi,ecx
+	stc
+      negate_result:
+	not	byte [esi]
+	adc	byte [esi],0
+	inc	esi
+	loop	negate_result
+      to_dec:
+	and	dword [esi],0
+	mov	edi,buffer+2800h
+	mov	esi,buffer+1800h
+	mov	ecx,[result_length]
+	dec	ecx
+	and	ecx,not 11b
+      dec_digit:
+	xor	edx,edx
+      divide_highest:
+	mov	eax,[esi+ecx]
+	call	div10
+	test	eax,eax
+	jnz	more_digits
+	sub	ecx,4
+	jnc	divide_highest
+	add	dl,'0'
+	dec	edi
+	mov	[edi],dl
+	jmp	dec_ok
+      more_digits:
+	mov	ebx,ecx
+      divide_remaining:
+	mov	[esi+ebx],eax
+	sub	ebx,4
+	jc	store_dec_digit
+	mov	eax,[esi+ebx]
+	call	div10
+	jmp	divide_remaining
+      store_dec_digit:
+	add	dl,'0'
+	dec	edi
+	mov	[edi],dl
+	jmp	dec_digit
+      dec_ok:
+	mov	esi,edi
+	mov	edi,buffer+2000h
+	mov	ecx,buffer+2800h
+	sub	ecx,esi
+	xor	al,al
+	cmp	byte [edi],al
+	je	move_digits
+	inc	edi
+      move_digits:
+	rep	movsb
+	stosb
+	mov	esi,buffer+2000h
+	mov	eax,[video_pitch]
+	mov	edi,[results_offset]
+	mov	ecx,65
+	call	draw_static
+	ret
+      calculation_failed:
+	mov	ebx,[video_pitch]
+	mov	ebp,[results_offset]
+	mov	edx,4
+      clear_results:
+	mov	ecx,65
+	mov	edi,ebp
+	call	fill_static
+	add	ebp,ebx
+	dec	edx
+	jnz	clear_results
+	ret
 
 ; Memory allocation
 
@@ -6460,6 +6799,10 @@ segment main use32
   boxes_count dd ?
   boxes dd 16 dup ?
   common_dialog_callback dd ?
+
+  results_offset dd ?
+  results_selection dd ?
+  result_length dd ?
 
 segment buffer_segment
 
