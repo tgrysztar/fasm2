@@ -1,6 +1,6 @@
 
 ; flat assembler g IDE for DOS/DPMI
-; Copyright (c) 1999-2026, Tomasz Grysztar.
+; Copyright (c) 1999-2027, Tomasz Grysztar.
 ; All rights reserved.
 
 	format	MZ
@@ -1389,15 +1389,12 @@ segment main use32
 	mul	ebx
 	mov	ebx,182
 	div	ebx
-	mov	ebx,eax
-	mov	eax,edx
-	xor	edx,edx
-	mov	ecx,100
-	div	ecx
-	mov	[assembly_timer],eax
-	xchg	eax,ebx
-	or	ebx,eax
+	or	eax,eax
 	jz	display_output_length
+	xor	edx,edx
+	mov	ebx,10
+	div	ebx
+	mov	[assembly_timer],eax
 	xor	edx,edx
 	call	itoa
 	call	display_error_string
@@ -6200,10 +6197,10 @@ segment main use32
 	mov	ebp,ecx
 	mov	esi,edx
     write_loop:
-	mov	ecx,BUFFER_SIZE
-	sub	ebp,BUFFER_SIZE
+	mov	ecx,1000h
+	sub	ebp,1000h
 	jnc	do_write
-	add	ebp,BUFFER_SIZE
+	add	ebp,1000h
 	mov	ecx,ebp
 	xor	ebp,ebp
     do_write:
@@ -6227,10 +6224,10 @@ segment main use32
 	mov	ebp,ecx
 	mov	edi,edx
     read_loop:
-	mov	ecx,BUFFER_SIZE
-	sub	ebp,BUFFER_SIZE
+	mov	ecx,1000h
+	sub	ebp,1000h
 	jnc	do_read
-	add	ebp,BUFFER_SIZE
+	add	ebp,1000h
 	mov	ecx,ebp
 	xor	ebp,ebp
     do_read:
